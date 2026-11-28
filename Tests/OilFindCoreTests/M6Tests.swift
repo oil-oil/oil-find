@@ -93,20 +93,20 @@ final class M6Tests: XCTestCase {
         defer { try? fm.removeItem(at: library) }
         let leaf = library.appendingPathComponent("leaf.txt")
         try Data([65]).write(to: leaf)
+        let rootConfig = IndexConfig.standard()
+        let rootStore = IndexStore(scan: ScanOutput(buffers: [], count: 1, homeIndex: .max, elapsed: 0, finishedAt: 0), config: rootConfig)
+        rootStore.write { rootStore.buildHash() }
+        let libraryDenied = IndexUpdater(config: rootConfig).apply([FSChange(path: leaf.path)], to: rootStore)
+        XCTAssertEqual(libraryDenied.inserted, 0); XCTAssertEqual(libraryDenied.updated, 0); XCTAssertEqual(libraryDenied.scannedDirs, 0)
+        let systemDenied = IndexUpdater(config: rootConfig).apply([FSChange(path: "/usr/bin/ls")], to: rootStore)
+        XCTAssertEqual(systemDenied.inserted, 0); XCTAssertEqual(systemDenied.updated, 0); XCTAssertEqual(systemDenied.scannedDirs, 0)
+        XCTAssertEqual(rootStore.count, 1)
         var config = IndexConfig.standard(); config.rootPath = library.path
-        let omitted = try scan(config); omitted.write { omitted.buildHash() }
-        XCTAssertEqual(omitted.count, 1)
-        XCTAssertEqual(IndexUpdater(config: config).apply([FSChange(path: leaf.path)], to: omitted).inserted, 0)
-        config.indexUserLibrary = true
         let included = try scan(config); included.write { included.buildHash() }
         XCTAssertNotNil(included.resolve(path: leaf.path))
         let added = library.appendingPathComponent("added.txt"); try Data([65]).write(to: added)
         XCTAssertEqual(IndexUpdater(config: config).apply([FSChange(path: added.path)], to: included).inserted, 1)
         var system = IndexConfig.standard(); system.rootPath = "/usr/bin"
-        XCTAssertEqual(try scan(system).count, 1)
-        let blocked = try scan(system); blocked.write { blocked.buildHash() }
-        XCTAssertEqual(IndexUpdater(config: system).apply([FSChange(path: "/usr/bin/ls")], to: blocked).updated, 0)
-        system.indexSystemDirs = true
         let binaries = try scan(system)
         XCTAssertTrue(paths(binaries).contains("/usr/bin/true"))
         var apps = IndexConfig.standard(); apps.rootPath = "/System/Applications"
@@ -249,6 +249,97 @@ final class M6Tests: XCTestCase {
             }
         }
         XCTAssertTrue(found)
+    }
+
+    func testRootRelativeExclusionRulesAndScan() throws {
+        let fm = FileManager.default
+        let tempBase = URL(fileURLWithPath: "/private/tmp/OilFindRootExclusion-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tempBase) }
+        let home = NSHomeDirectory()
+        func legacyFingerprint(_ config: IndexConfig) -> UInt64 {
+            var h: UInt64 = 0xcbf29ce484222325
+            var parts = [config.rootPath, config.limitedMode ? "1" : "0", config.indexDependencyDirs ? "1" : "0", config.indexPackageContents ? "1" : "0", config.indexUserLibrary ? "1" : "0", config.indexSystemDirs ? "1" : "0"] + config.excludedPaths.sorted() + ["|"] + config.excludedNames.sorted() + ["|"] + config.userExcludedPaths.sorted()
+            parts += (config.excludedExtensions.isEmpty ? [] : ["extensions"] + config.excludedExtensions.sorted())
+            for part in parts { for b in part.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }; h = (h ^ 0xff) &* 0x100000001b3 }
+            return h
+        }
+        for unaffectedRoot in ["/", "/Volumes/Work", "\(home)/Desktop/NormalProj"] {
+            var config = IndexConfig.standard(limited: true)
+            config.rootPath = unaffectedRoot
+            config.excludedNames.insert("build")
+            XCTAssertEqual(config.fingerprint, legacyFingerprint(config), unaffectedRoot)
+        }
+        var normalVolume = IndexConfig.standard(limited: true); normalVolume.rootPath = "/Volumes/Work"; normalVolume.excludedNames.insert("build")
+        var buildVolume = normalVolume; buildVolume.rootPath = "/Volumes/build"
+        XCTAssertNotEqual(normalVolume.fingerprint(volumeUUID: "vol-1"), buildVolume.fingerprint(volumeUUID: "vol-1"))
+
+        let roots = [
+            tempBase.appendingPathComponent("build/proj").path,
+            tempBase.appendingPathComponent("node_modules/proj").path,
+            "/private/tmp/proj",
+            "\(home)/Library/Application Support/OilFilesProj"
+        ]
+        for root in roots {
+            var config = IndexConfig.standard(limited: true)
+            config.rootPath = root
+            config.excludedNames.insert("build")
+            XCTAssertNotEqual(config.fingerprint, legacyFingerprint(config), root)
+            XCTAssertFalse(excluded(root, config), root)
+            XCTAssertFalse(Array((root + "/readme.md").utf8).withUnsafeBufferPointer { config.isExcluded(path: $0, isDirectory: false) }, root)
+            XCTAssertFalse(Array((root + "/src/main.swift").utf8).withUnsafeBufferPointer { config.isExcluded(path: $0, isDirectory: false) }, root)
+            for excludedDir in ["build", "deep/nested/build", "node_modules", "deep/nested/node_modules"] {
+                let dirPath = root + "/" + excludedDir
+                let filePath = dirPath + "/item.txt"
+                XCTAssertTrue(excluded(dirPath, config), dirPath)
+                XCTAssertTrue(Array(filePath.utf8).withUnsafeBufferPointer { config.isExcluded(path: $0, isDirectory: false) }, filePath)
+            }
+            config.userExcludedPaths = [root + "/user-skip"]
+            XCTAssertTrue(excluded(root + "/user-skip", config))
+            XCTAssertTrue(Array((root + "/user-skip/a.txt").utf8).withUnsafeBufferPointer { config.isExcluded(path: $0, isDirectory: false) })
+        }
+
+        // Restricted paths and /System remain enforced even when chosen as rootPath.
+        for restrictedRoot in [
+            "\(home)/Library/Mobile Documents/com~apple~CloudDocs/Proj",
+            "\(home)/Library/Containers/com.example.app/Data",
+            "\(home)/Library/Group Containers/group.com.example/Data",
+            "\(home)/Library/Daemon Containers/daemon.com.example/Data",
+            "\(home)/Library/CloudStorage/OneDrive/Proj"
+        ] {
+            var config = IndexConfig.standard(limited: true)
+            config.rootPath = restrictedRoot
+            XCTAssertTrue(excluded(restrictedRoot, config), restrictedRoot)
+            XCTAssertTrue(Array((restrictedRoot + "/readme.md").utf8).withUnsafeBufferPointer { config.isExcluded(path: $0, isDirectory: false) }, restrictedRoot)
+            XCTAssertEqual(Array(restrictedRoot.utf8).withUnsafeBufferPointer { config.exclusionReason(path: $0) }, .noAccess, restrictedRoot)
+            XCTAssertEqual(Array((restrictedRoot + "/readme.md").utf8).withUnsafeBufferPointer { config.exclusionReason(path: $0, isDirectory: false) }, .noAccess, restrictedRoot)
+        }
+        var systemDirConfig = IndexConfig.standard(limited: true)
+        systemDirConfig.rootPath = "/System/Library/Fonts"
+        XCTAssertTrue(excluded("/System/Library/Fonts", systemDirConfig))
+        XCTAssertEqual(Array("/System/Library/Fonts".utf8).withUnsafeBufferPointer { systemDirConfig.exclusionReason(path: $0) }, .system)
+
+        for folder in ["build/proj", "node_modules/proj"] {
+            let root = tempBase.appendingPathComponent(folder)
+            for dir in ["src", "build/sub", "src/build", "node_modules/pkg", "src/node_modules/pkg"] {
+                try fm.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)
+            }
+            for file in ["readme.md", "src/main.swift", "build/out.o", "build/sub/deep.o", "src/build/local.o", "node_modules/pkg/index.js", "src/node_modules/pkg/index.js"] {
+                try Data("x".utf8).write(to: root.appendingPathComponent(file))
+            }
+            var config = IndexConfig.standard(limited: true)
+            config.rootPath = root.path
+            config.excludedNames.insert("build")
+            let store = try scan(config)
+            store.write { store.buildHash() }
+            let expected: Set<String> = [
+                root.path,
+                root.path + "/readme.md",
+                root.path + "/src",
+                root.path + "/src/main.swift"
+            ]
+            XCTAssertEqual(store.count, expected.count)
+            XCTAssertEqual(paths(store), expected)
+        }
     }
 
 }
