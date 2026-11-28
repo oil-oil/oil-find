@@ -83,14 +83,12 @@ public final class Scanner {
     private var home: UInt32 = UInt32.max
     private let homeBytes = Array(NSHomeDirectory().utf8)
     private let rootPathLength: Int
-    private let excludedNameBytes: [[UInt8]]
     private var allowedDevices = Set<Int32>()
     private var directoryOpenHook: DirectoryOpenHook?, directoryCompletionHook: DirectoryOpenHook?
     private let directoryOpenHookLock = NSLock()
     public init(config: IndexConfig, threads: Int = ProcessInfo.processInfo.activeProcessorCount) {
         self.config = config; self.threads = max(1, threads)
         rootPathLength = config.rootPath.utf8.count
-        excludedNameBytes = config.effectiveExcludedNames.map { Array($0.utf8) }
     }
     internal func installDirectoryOpenHook(_ hook: ((String) -> Void)?) {
         condition.lock(); defer { condition.unlock() }
