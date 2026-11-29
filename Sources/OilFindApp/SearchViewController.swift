@@ -144,7 +144,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         searchField.onClear = { [weak self] in self?.recordCurrentQuery() }
         searchField.onKey = { [weak self] event in self?.handleKey(event) ?? false }
         searchField.onRecent = { [weak self] in self?.showRecentQueries() }
-        searchField.hasRecentQueries = !recentQueries.entries.isEmpty
+        searchField.hasRecentQueries = !snapshot && !recentQueries.entries.isEmpty
         filters.onChange = { [weak self] in self?.refreshAdditionalFilter(); self?.searchField.focus(); self?.startSearch() }
         filters.onSortChange = { [weak self] in
             guard let self, !self.snapshot else { return }

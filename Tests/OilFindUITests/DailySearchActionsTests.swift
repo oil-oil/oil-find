@@ -28,6 +28,9 @@ final class DailySearchActionsTests: XCTestCase {
         controller.searchField.clearText()
         XCTAssertEqual(recent.entries, ["report"])
         XCTAssertTrue(controller.searchField.hasRecentQueries)
+        let snapshotController = SearchViewController(snapshot: true, preferences: defaults)
+        _ = snapshotController.view
+        XCTAssertFalse(snapshotController.searchField.hasRecentQueries)
         XCTAssertEqual(controller.searchField.text, "")
         let menu = controller.recentMenu()
         let reuse = try XCTUnwrap(menu.items.first)
