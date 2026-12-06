@@ -61,10 +61,15 @@ final class SearchEditingTests: XCTestCase {
         field.focus()
         editor.setSelectedRange(NSRange(location: 4, length: 0))
         XCTAssertTrue(panel.performKeyEquivalent(with: event("c", code: 8, in: panel)))
-        XCTAssertEqual(pasteboard.string(forType: .string), file.path)
+        let copiedURLs = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        XCTAssertEqual(copiedURLs?.map(\.standardizedFileURL), [file.standardizedFileURL])
         XCTAssertNotNil(pasteboard.string(forType: .fileURL))
+        XCTAssertNil(pasteboard.string(forType: .string))
         editor.setSelectedRange(NSRange(location: 0, length: 4))
         XCTAssertTrue(panel.performKeyEquivalent(with: event("c", code: 8, in: panel, modifiers: [.command, .option])))
+        XCTAssertEqual(pasteboard.string(forType: .string), file.path)
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 4))
+        XCTAssertTrue(panel.performKeyEquivalent(with: event("c", code: 8, in: panel, modifiers: [.command, .shift])))
         XCTAssertEqual(pasteboard.string(forType: .string), file.lastPathComponent)
         XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 4))
 
