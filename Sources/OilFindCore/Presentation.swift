@@ -1,16 +1,19 @@
 import Foundation
 
-public enum ToastKind { case copiedPath, copiedName, trashed }
+public enum ToastKind { case copiedFile, copiedFiles, copiedPath, copiedPaths, copiedName, copiedNames, trashed, trashedItems }
 
 public enum Presentation {
     public static func toastText(_ kind: ToastKind, value: String, chinese: Bool) -> String {
-        let prefix: String
         switch kind {
-        case .copiedPath: prefix = chinese ? "已拷贝：" : "Copied: "
-        case .copiedName: prefix = chinese ? "已拷贝名称：" : "Copied name: "
-        case .trashed: prefix = chinese ? "已移到废纸篓：" : "Moved to Trash: "
+        case .copiedFile: return (chinese ? "已拷贝文件：" : "Copied file: ") + value
+        case .copiedFiles: return chinese ? "已拷贝 \(value) 个文件" : "Copied \(value) files"
+        case .copiedPath: return (chinese ? "已拷贝：" : "Copied: ") + value
+        case .copiedPaths: return chinese ? "已拷贝 \(value) 个路径" : "Copied \(value) paths"
+        case .copiedName: return (chinese ? "已拷贝名称：" : "Copied name: ") + value
+        case .copiedNames: return chinese ? "已拷贝 \(value) 个名称" : "Copied \(value) names"
+        case .trashed: return (chinese ? "已移到废纸篓：" : "Moved to Trash: ") + value
+        case .trashedItems: return chinese ? "已将 \(value) 项移到废纸篓" : "Moved \(value) items to Trash"
         }
-        return prefix + value
     }
 
     public static func highlightRanges(name: String, query: Query) -> [NSRange] {

@@ -11,10 +11,18 @@ final class M9Tests: XCTestCase {
         XCTAssertLessThan(Theme.Motion.panelOut, panel.duration)
     }
     func testT91ToastText() {
-        for (kind, zh, en) in [(ToastKind.copiedPath, "已拷贝：", "Copied: "), (.copiedName, "已拷贝名称：", "Copied name: "), (.trashed, "已移到废纸篓：", "Moved to Trash: ")] {
+        for (kind, zh, en) in [(ToastKind.copiedFile, "已拷贝文件：", "Copied file: "), (.copiedPath, "已拷贝：", "Copied: "), (.copiedName, "已拷贝名称：", "Copied name: "), (.trashed, "已移到废纸篓：", "Moved to Trash: ")] {
             XCTAssertEqual(Presentation.toastText(kind, value: "/Users/me/文档.pdf", chinese: true), zh + "/Users/me/文档.pdf")
             XCTAssertEqual(Presentation.toastText(kind, value: "/Users/me/文档.pdf", chinese: false), en + "/Users/me/文档.pdf")
         }
+        XCTAssertEqual(Presentation.toastText(.copiedFiles, value: "3", chinese: true), "已拷贝 3 个文件")
+        XCTAssertEqual(Presentation.toastText(.copiedFiles, value: "3", chinese: false), "Copied 3 files")
+        XCTAssertEqual(Presentation.toastText(.copiedPaths, value: "3", chinese: true), "已拷贝 3 个路径")
+        XCTAssertEqual(Presentation.toastText(.copiedPaths, value: "3", chinese: false), "Copied 3 paths")
+        XCTAssertEqual(Presentation.toastText(.copiedNames, value: "3", chinese: true), "已拷贝 3 个名称")
+        XCTAssertEqual(Presentation.toastText(.copiedNames, value: "3", chinese: false), "Copied 3 names")
+        XCTAssertEqual(Presentation.toastText(.trashedItems, value: "3", chinese: true), "已将 3 项移到废纸篓")
+        XCTAssertEqual(Presentation.toastText(.trashedItems, value: "3", chinese: false), "Moved 3 items to Trash")
     }
     func testT92WelcomeState() {
         var skipped = WelcomeState(didFinishOnboarding: false, skippedFullDiskAccess: false, granted: false)

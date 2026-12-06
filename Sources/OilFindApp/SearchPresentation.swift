@@ -11,6 +11,8 @@ final class SearchPresentation {
     private var additionalItems: [AdditionalSearchItem] = []
     private var mixedRows: [Int]?
     private var additionalElapsedMs: Double = 0
+    private var prunedTotal: Int?
+    private var prunedSortedCount: Int?
     private let submittedQuery: Query
     let createdAt: Date
     private let searchOptions: SearchOptions?
@@ -33,8 +35,8 @@ final class SearchPresentation {
     }
     var query: Query { submittedQuery }
     private var fileCount: Int { supplementedRows?.count ?? single?.items.count ?? multiple?.items.count ?? 0 }
-    var total: Int { (supplementedRows?.count ?? single?.total ?? multiple?.total ?? 0) + additionalItems.count }
-    var sortedCount: Int { (supplementedRows?.count ?? single?.sortedCount ?? multiple?.sortedCount ?? 0) + additionalItems.count }
+    var total: Int { (prunedTotal ?? supplementedRows?.count ?? single?.total ?? multiple?.total ?? 0) + additionalItems.count }
+    var sortedCount: Int { (prunedSortedCount ?? supplementedRows?.count ?? single?.sortedCount ?? multiple?.sortedCount ?? 0) + additionalItems.count }
     var elapsedMs: Double { max(single?.elapsedMs ?? multiple?.elapsedMs ?? 0, additionalElapsedMs) }
     var count: Int { mixedRows?.count ?? fileCount }
     var store: IndexStore? { single?.store ?? multiple?.sources.first?.store }
@@ -64,7 +66,37 @@ final class SearchPresentation {
     private func copyFiles() -> SearchPresentation {
         let result = single.map(SearchPresentation.init) ?? multiple.map(SearchPresentation.init) ?? SearchPresentation(query: query, options: searchOptions, additionalOnly: additionalOnly)
         result.supplementedRows = supplementedRows; result.details = details
+        result.prunedTotal = prunedTotal; result.prunedSortedCount = prunedSortedCount
         return result
+    }
+    func removingFiles(matching removed: [(sourceID: String, store: IndexStore, id: UInt32)]) -> SearchPresentation? {
+        guard !removed.isEmpty else { return nil }
+        var bySource: [String: (store: IndexStore, ids: Set<UInt32>)] = [:]
+        for entry in removed {
+            var bucket = bySource[entry.sourceID] ?? (entry.store, [])
+            if bucket.store === entry.store { bucket.ids.insert(entry.id) }
+            bySource[entry.sourceID] = bucket
+        }
+        let allFileRows = (0..<fileCount).compactMap { fileRow($0) }
+        let kept = allFileRows.filter { row in
+            guard let bucket = bySource[row.source.id], bucket.store === row.source.store else { return true }
+            return !bucket.ids.contains(row.id)
+        }
+        let removedCount = allFileRows.count - kept.count
+        guard removedCount > 0 else { return nil }
+        let copy = copyFiles()
+        copy.supplementedRows = kept
+        for (sourceID, bucket) in bySource {
+            for id in bucket.ids { copy.details[sourceID]?.removeValue(forKey: id) }
+        }
+        let currentFileTotal = prunedTotal ?? supplementedRows?.count ?? single?.total ?? multiple?.total ?? 0
+        let currentFileSorted = prunedSortedCount ?? supplementedRows?.count ?? single?.sortedCount ?? multiple?.sortedCount ?? 0
+        copy.prunedTotal = max(kept.count, currentFileTotal - removedCount)
+        copy.prunedSortedCount = max(kept.count, currentFileSorted - removedCount)
+        if !additionalItems.isEmpty {
+            return copy.including(additionalItems, options: searchOptions ?? SearchOptions(), elapsedMs: additionalElapsedMs)
+        }
+        return copy
     }
     func including(_ items: [AdditionalSearchItem], options: SearchOptions, elapsedMs: Double = 0) -> SearchPresentation {
         let result = copyFiles(); result.additionalElapsedMs = elapsedMs
