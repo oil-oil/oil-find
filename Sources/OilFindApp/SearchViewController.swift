@@ -37,6 +37,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var trashing: Set<URL> = []
     private var selectionAnchor: (sourceID: String, store: IndexStore, id: UInt32, path: String)?
     var pasteboard: NSPasteboard = .general
+    var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     var recycleItems: ([URL], @escaping ([URL: URL], Error?) -> Void) -> Void = { urls, completion in
         NSWorkspace.shared.recycle(urls, completionHandler: completion)
     }
@@ -46,7 +47,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private(set) var browsingResults = false
     var previewWithSpace: Bool { preferences.object(forKey: "previewWithSpace") as? Bool ?? true }
     private func setBrowsing(_ browsing: Bool) {
-        if browsing && !browsingResults,
+        if browsing,
            let editor = searchField.input.currentEditor(),
            editor.selectedRange.length > 0 {
             editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
@@ -555,7 +556,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         // A nonactivating panel has no Edit menu to dispatch text shortcuts.
         if modifiers == .command, let editor = searchField.input.currentEditor() {
             switch key {
-            case "a": editor.selectAll(nil); return true
+            case "a": editor.selectAll(nil); setBrowsing(false); return true
             case "c" where editor.selectedRange.length > 0: editor.copy(nil); return true
             case "x": editor.cut(nil); return true
             case "v": editor.paste(nil); return true
@@ -618,7 +619,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             guard let self else { return }
             let stillOnline = self.onlineSelectedItems().map { URL(fileURLWithPath: $0.path) }.filter { FileManager.default.fileExists(atPath: $0.path) }
             guard !stillOnline.isEmpty else { return }
-            let opened = stillOnline.contains { NSWorkspace.shared.open($0) }
+            var opened = false
+            for url in stillOnline where self.openURL(url) { opened = true }
             if opened { self.hidePanel?() } else { NSSound.beep() }
         }
     }
@@ -642,7 +644,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let urls = online.map { URL(fileURLWithPath: $0.path) }.filter { FileManager.default.fileExists(atPath: $0.path) }
         guard !urls.isEmpty else { NSSound.beep(); return }
         pasteboard.clearContents()
-        pasteboard.writeObjects(urls as [NSURL])
+        guard pasteboard.writeObjects(urls as [NSURL]) else { NSSound.beep(); return }
         recordCurrentQuery()
         if urls.count == 1, let first = online.first(where: { $0.path == urls[0].path }) {
             footer.showToast(.copiedFile, value: first.name)

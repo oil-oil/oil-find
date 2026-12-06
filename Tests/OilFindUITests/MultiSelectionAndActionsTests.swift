@@ -351,4 +351,57 @@ final class MultiSelectionAndActionsTests: XCTestCase {
         XCTAssertTrue(controller.results.selectedRows.isEmpty)
         XCTAssertEqual(controller.results.selectedRow, -1)
     }
+
+    func testMultiSelectOpenInvokesAllSelectedFilesWithoutShortCircuit() throws {
+        let (root, store, _) = try makeFixture(count: 5)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (controller, panel, _) = try makeController(store: store)
+        defer { panel.close() }
+
+        XCTAssertTrue(controller.handleKey(key(125, flags: .shift)))
+        XCTAssertTrue(controller.handleKey(key(125, flags: .shift)))
+        let expected = controller.results.selectedItems.map { URL(fileURLWithPath: $0.path).standardizedFileURL }
+        XCTAssertEqual(expected.count, 3)
+
+        var opened: [URL] = []
+        let done = expectation(description: "open all selected files")
+        controller.openURL = { url in
+            opened.append(url.standardizedFileURL)
+            return true
+        }
+        controller.hidePanel = { done.fulfill() }
+
+        XCTAssertTrue(controller.handleKey(key(36)))
+        wait(for: [done], timeout: 3)
+        XCTAssertEqual(opened, expected)
+    }
+
+    func testBrowsingAfterCmdACollapsesSearchSelectionForFileCopy() throws {
+        let (root, store, _) = try makeFixture(count: 5)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let saved = savePasteboard()
+        defer { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects(saved) }
+
+        let (controller, panel, _) = try makeController(store: store)
+        defer { panel.close() }
+        let editor = try XCTUnwrap(controller.searchField.input.currentEditor() as? SearchEditor)
+
+        // Down -> Cmd+A -> Shift+Down -> Cmd+C must copy the selected files, not "item".
+        XCTAssertTrue(controller.handleKey(key(125)))
+        XCTAssertTrue(controller.browsingResults)
+        XCTAssertTrue(controller.handleKey(key(0, characters: "a", flags: .command, windowNumber: panel.windowNumber)))
+        XCTAssertFalse(controller.browsingResults)
+        XCTAssertGreaterThan(editor.selectedRange().length, 0)
+
+        XCTAssertTrue(controller.handleKey(key(125, flags: .shift)))
+        XCTAssertTrue(controller.browsingResults)
+        XCTAssertEqual(editor.selectedRange().length, 0)
+        let expected = controller.results.selectedItems.map { URL(fileURLWithPath: $0.path).standardizedFileURL }
+        XCTAssertEqual(expected.count, 2)
+
+        XCTAssertTrue(controller.handleKey(key(8, characters: "c", flags: .command)))
+        let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        XCTAssertEqual(urls?.map(\.standardizedFileURL), expected)
+        XCTAssertNil(NSPasteboard.general.string(forType: .string))
+    }
 }
