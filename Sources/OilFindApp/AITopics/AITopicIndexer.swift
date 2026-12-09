@@ -421,10 +421,11 @@ public final class AITopicIndexer {
                (try source.tables()).contains("thread_items") {
                 let columns = try source.columns("thread_items")
                 if ["thread_id", "item_id", "item_type", "item_json", "rollout_ordinal"].allSatisfy(columns.contains) {
-                    let ordinal = columns.contains("updated_at_ordinal") ? "COALESCE(updated_at_ordinal,rollout_ordinal)" : "rollout_ordinal"
+                    let hasUpdateOrdinal = columns.contains("updated_at_ordinal")
+                    let historyQuery = AITopicCodexHistoryQuery(source: source, hasUpdateOrdinal: hasUpdateOrdinal)
                     let identity = Self.fileIdentity(url)
                     let summary = try source.prepare("SELECT COUNT(*),MAX(rollout_ordinal) FROM thread_items WHERE thread_id=?")
-                    let latestUpdate = columns.contains("updated_at_ordinal") ? try source.prepare("SELECT updated_at_ordinal FROM thread_items WHERE thread_id=? ORDER BY updated_at_ordinal DESC LIMIT 1") : nil
+                    let latestUpdate = hasUpdateOrdinal ? try source.prepare("SELECT updated_at_ordinal FROM thread_items WHERE thread_id=? ORDER BY updated_at_ordinal DESC LIMIT 1") : nil
                     while plan.nextMetadataIndex < plan.metadata.count {
                         if shouldYield() { codexHistoryPlan = plan; return false }
                         try checkCancellation()
@@ -453,8 +454,7 @@ public final class AITopicIndexer {
                         live.bind([topic.id]); var liveKeys = Set<String>()
                         while try live.next() { try checkCancellation(); liveKeys.insert("history:" + live.text(0)) }
                         if try index.reconcileMessages(topic.key, prefix: "history:", liveKeys: liveKeys) { offset = -1 }
-                        let statement = try source.prepare("SELECT item_id,item_json,\(ordinal) FROM thread_items WHERE thread_id=? AND \(ordinal)>=? AND item_type IN ('userMessage','agentMessage') ORDER BY rollout_ordinal")
-                        statement.bind([topic.id]); sqlite3_bind_int64(statement.handle, 2, offset)
+                        let statement = try historyQuery.messages(threadID: topic.id, offset: offset, upperBound: update)
                         var last = offset, found = false
                         try index.transaction {
                             if offset == -1 { try index.removeMessages(topic.key, prefix: "history:") }
