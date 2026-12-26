@@ -205,6 +205,28 @@ final class AITopicPerformanceRegressionTests: XCTestCase {
         try index.message(topic.key, key: "body", body: "committedneedle")
         XCTAssertEqual(try index.search("committedneedle").topics.map(\.key), [topic.key])
     }
+    func testIdenticalTopicUpsertsDoNotCommitSequenceOnlyChanges() throws {
+        let url = try directory().appendingPathComponent("index.sqlite")
+        let writer = try AITopicIndex(url: url)
+        var topic = AITopic(id: "idle", provider: .codex, title: "beforeedit", project: "/demo")
+        try writer.upsert(topic)
+        let reader = try AITopicIndex(url: url, readOnly: true)
+        let sequence = "SELECT seq FROM sqlite_sequence WHERE name='topics'"
+        let initial = try scalar(reader, sequence)
+        // A separate connection sees commits even when sqlite3_changes() reported zero.
+        let version = try scalar(reader, "PRAGMA data_version")
+        for _ in 0..<10 { try writer.upsert(topic) }
+        try writer.checkpoint()
+        XCTAssertEqual(try scalar(reader, sequence), initial)
+        XCTAssertEqual(try scalar(reader, "PRAGMA data_version"), version)
+
+        topic.title = "afteredit"
+        try writer.upsert(topic)
+        XCTAssertEqual(try reader.search("afteredit", limit: 1).topics.map(\.key), [topic.key])
+        XCTAssertTrue(try reader.search("beforeedit", limit: 1).topics.isEmpty)
+        try writer.upsert(AITopic(id: "new", provider: .codex, title: "another"))
+        XCTAssertEqual(try scalar(reader, "SELECT COUNT(*) FROM topics"), 2)
+    }
     func testUnchangedProviderCursorReadsReleaseStatementsBeforeCheckpointAndVacuum() throws {
         let url = try directory().appendingPathComponent("index.sqlite"), index = try AITopicIndex(url: url)
         let providers: [AITopicProvider] = [.claude, .codex, .workbuddy]

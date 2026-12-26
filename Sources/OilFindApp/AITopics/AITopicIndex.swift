@@ -318,9 +318,12 @@ public final class AITopicIndex {
     }
     func upsert(_ topic: AITopic) throws {
         try transaction {
+            // Reuse the existing rowid. Otherwise even a no-op conflict advances sqlite_sequence.
+            // A missing id yields NULL, so SQLite still allocates a key for new topics.
             let s = try statement("""
-                INSERT INTO topics(id,session,provider,title,project,modified,desktop,transcript,archived,excerpt)
-                VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                INSERT INTO topics(pk,id,session,provider,title,project,modified,desktop,transcript,archived,excerpt)
+                VALUES((SELECT pk FROM topics WHERE id=?1),?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+                ON CONFLICT(id) DO UPDATE SET
                 title=excluded.title,project=excluded.project,modified=excluded.modified,desktop=excluded.desktop,
                 transcript=excluded.transcript,archived=excluded.archived,excerpt=excluded.excerpt
                 WHERE title!=excluded.title OR project!=excluded.project OR modified!=excluded.modified OR desktop!=excluded.desktop
