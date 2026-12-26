@@ -1,6 +1,7 @@
 import AppKit
 import DiskArbitration
 import Darwin
+import OilFindCore
 
 struct ExternalVolume: Equatable {
     var uuid: String
@@ -75,10 +76,7 @@ final class ExternalVolumeMonitor: ExternalDriveMonitoring {
         beforeUnmount?(uuid)
     }
     static func volumeUUID(in description: [String: Any]) -> String? {
-        guard let raw = description[kDADiskDescriptionVolumeUUIDKey as String],
-              CFGetTypeID(raw as CFTypeRef) == CFUUIDGetTypeID() else { return nil }
-        let uuid = raw as! CFUUID
-        return (CFUUIDCreateString(kCFAllocatorDefault, uuid) as String).uppercased()
+        VolumeIdentity.uuid(in: description)
     }
     private func approve(_ disk: DADisk) {
         let whole = DADiskCopyWholeDisk(disk) ?? disk
@@ -100,9 +98,10 @@ final class ExternalVolumeMonitor: ExternalDriveMonitoring {
                                         .volumeIsRootFileSystemKey, .volumeIsBrowsableKey, .volumeIsReadOnlyKey]
         let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys), options: []) ?? []
         return urls.compactMap { url in
-            guard let values = try? url.resourceValues(forKeys: keys), let uuid = values.volumeUUIDString,
+            guard let values = try? url.resourceValues(forKeys: keys),
                   let disk = DADiskCreateFromVolumePath(kCFAllocatorDefault, session, url as CFURL),
-                  let raw = DADiskCopyDescription(disk) as? [String: Any] else { return nil }
+                  let raw = DADiskCopyDescription(disk) as? [String: Any],
+                  let uuid = values.volumeUUIDString ?? volumeUUID(in: raw) else { return nil }
             let whole = DADiskCopyWholeDisk(disk) ?? disk
             let wholeDescription = (DADiskCopyDescription(whole) as? [String: Any]) ?? raw
             let device = DADiskGetBSDName(whole).map { String(cString: $0) } ?? ""
