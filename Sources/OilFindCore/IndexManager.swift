@@ -84,7 +84,7 @@ public final class IndexManager {
     }
     private func mountedVolumeMatches(_ config: IndexConfig) -> Bool {
         guard let volumeUUID else { return true }
-        guard let actual = try? URL(fileURLWithPath: config.rootPath).resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString else { return false }
+        guard let actual = VolumeIdentity.uuid(forMountPoint: config.rootPath) else { return false }
         return actual.caseInsensitiveCompare(volumeUUID) == .orderedSame
     }
     private func deviceUUID(config: IndexConfig) -> String? { device(config: config).flatMap(FSWatcher.uuid) }

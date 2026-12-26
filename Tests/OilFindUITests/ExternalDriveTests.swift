@@ -86,6 +86,15 @@ final class ExternalDriveTests: XCTestCase {
         XCTAssertNil(ExternalVolumeMonitor.volumeUUID(in: [kDADiskDescriptionVolumeUUIDKey as String: "not-a-uuid"]))
     }
 
+    func testPartitionUUIDStandsInForAVolumeWithoutOne() throws {  // Tuxera NTFS
+        let volume = try XCTUnwrap(CFUUIDCreateFromString(kCFAllocatorDefault, uuid as CFString))
+        let partition = try XCTUnwrap(CFUUIDCreateFromString(kCFAllocatorDefault, secondUUID as CFString))
+        let media = kDADiskDescriptionMediaUUIDKey as String
+        XCTAssertEqual(ExternalVolumeMonitor.volumeUUID(in: [media: partition]), secondUUID)
+        XCTAssertEqual(ExternalVolumeMonitor.volumeUUID(in: [media: partition, kDADiskDescriptionVolumeUUIDKey as String: volume]), uuid)
+        XCTAssertNil(ExternalVolumeMonitor.volumeUUID(in: [:]))
+    }
+
     func testUUIDCatalogPersistenceSurvivesRenameAndRejectsInvalidRecords() throws {
         let persistence = ExternalDrivePersistence(directory: temporaryDirectory()), date = Date(timeIntervalSince1970: 42)
         let record = ExternalDriveRecord(id: uuid.lowercased(), name: "Renamed", path: "/Volumes/T7 1", lastConnected: date, enabled: false)

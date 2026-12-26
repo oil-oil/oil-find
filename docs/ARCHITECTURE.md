@@ -37,6 +37,7 @@ oil-find/
       Query.swift          查询语法解析
       Searcher.swift       搜索执行、打分、排序
       FSWatcher.swift      FSEvents 封装
+      VolumeIdentity.swift 卷身份：卷 UUID，缺失时用分区 UUID
       IndexManager.swift   加载、扫描、监听、保存的编排
       IndexConfig.swift    根路径、排除规则、指纹
       Coverage.swift       未覆盖统计与单路径检查
@@ -253,7 +254,7 @@ playground xcarchive dsym rtfd scptd lproj logicx band screenstudio pages number
 
 `IndexManager` 的可选 `volumeUUID` 使配置指纹与卷身份绑定，不因挂载路径变化作废；载入时重设 store 根路径。每个来源使用独立的本机索引文件，`startOffline()` 只后台载入目录，不启动扫描或 FSEvents。在线卷使用 `FSEventStreamCreateRelativeToDevice`，将设备相对事件路径还原到当前挂载点，并兼容本机回调返回的绝对挂载路径；保存该设备的事件位置与日志 UUID。日志 UUID 不同、游标超出设备历史或日志不可用时重新扫描；事件丢失和根变化也触发恢复扫描。每次全量扫描或恢复扫描都先启动 SinceNow 实时流，再读取目录；按路径合并扫描期间的事件，缓冲上限为 8 MiB。旧流的排队回调通过代次隔离，扫描完成后沿用新流，避免再次回放同一段丢失历史而连续重扫。新流真正丢失事件或缓冲超限仍触发下一轮恢复；未解决丢失前不推进旧目录的持久化游标，替换目录在发布前完成可用缓冲的对账。扫描器与事件子树更新器都支持取消，文件描述符关闭与系统调用同步，避免句柄重用竞态。卷发现与推出前通知由公开应用库实现，核心只负责取消、停止和保存。
 
-公开 `ExternalDriveCatalog` 免费管理当前连接的本地、可见、非启动卷，保留 M21 的 UUID 识别、过滤与安全推出规则。总开关默认打开；设置和目录继续使用 `~/Library/Application Support/Oil Find/external-drives/drives.json` 与 `<UUID>.oilfind`，升级不迁移或重写目录。推出审批同步停止整盘或指定分区，并立即撤下在线来源；启动时未连接的目录不载入。重新挂载沿用目录与设备事件游标，有效历史只补齐变化，无历史按核心规则重扫。逐盘关闭或移除会删除该盘目录，移除后的已挂载卷直到下一次连接才重新加入。
+公开 `ExternalDriveCatalog` 免费管理当前连接的本地、可见、非启动卷，保留 M21 的 UUID 识别、过滤与安全推出规则。文件系统不提供卷 UUID 时（如 Tuxera NTFS），改用所在分区的 UUID；两者都没有的卷不索引。总开关默认打开；设置和目录继续使用 `~/Library/Application Support/Oil Find/external-drives/drives.json` 与 `<UUID>.oilfind`，升级不迁移或重写目录。推出审批同步停止整盘或指定分区，并立即撤下在线来源；启动时未连接的目录不载入。重新挂载沿用目录与设备事件游标，有效历史只补齐变化，无历史按核心规则重扫。逐盘关闭或移除会删除该盘目录，移除后的已挂载卷直到下一次连接才重新加入。
 
 `ExternalDriveCatalogReading` 只向扩展提供已知磁盘身份、启用与连接状态、目录 URL 和主线程变化通知。公开层不加载离线来源；可选扩展独立载入未连接盘的本机目录，通过现有 `searchSources()` 提供来源。重新连接、移除或关闭时撤下对应离线来源，宿主合并启动卷、公开在线卷与扩展来源。
 
