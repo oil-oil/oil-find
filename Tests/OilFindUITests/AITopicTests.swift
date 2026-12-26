@@ -270,6 +270,16 @@ final class AITopicTests: XCTestCase {
         XCTAssertTrue(try index.search("olduniquebody").topics.isEmpty)
         XCTAssertEqual(try index.search("newuniquebody").topics.count, 1)
     }
+    func testCodexDatabaseEventsIgnoreSharedMemoryButKeepWAL() throws {
+        let home = try directory(), locations = AITopicLocations(home: home)
+        let manager = AITopicManager(locations: locations, detectProviders: { [.codex] })
+        for name in ["state_5.sqlite", "thread_history_1.sqlite"] {
+            let path = locations.codex.appendingPathComponent(name).path
+            XCTAssertFalse(manager.affectsTopics(path + "-shm", provider: .codex))
+            XCTAssertTrue(manager.affectsTopics(path, provider: .codex))
+            XCTAssertTrue(manager.affectsTopics(path + "-wal", provider: .codex))
+        }
+    }
     func testUnchangedRefreshDoesNotFireOnChange() throws {
         let root = try directory(), home = root.appendingPathComponent("home")
         let project = home.appendingPathComponent(".claude/projects/unchanged")

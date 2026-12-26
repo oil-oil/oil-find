@@ -150,7 +150,7 @@ final class AITopicManager: ObservableObject {
         let changed = locked { let old = suspended; suspended = busy && !visible; return old != suspended }
         if changed && !busy { requestRefresh() }
     }
-    private func affectsTopics(_ path: String, provider: AITopicProvider) -> Bool {
+    func affectsTopics(_ path: String, provider: AITopicProvider) -> Bool {
         let path = Self.canonicalPath(path)
         let codex = Self.canonicalPath(locations.codex.path), claude = Self.canonicalPath(locations.claude.path)
         let desktop = Self.canonicalPath(locations.claudeDesktop.path)
@@ -162,7 +162,11 @@ final class AITopicManager: ObservableObject {
         if path == codex { return true }
         guard path.hasPrefix(codex + "/") else { return false }
         let relative = String(path.dropFirst(codex.count + 1))
-        return relative.hasPrefix("state_") || relative.hasPrefix("thread_history_") || relative.hasPrefix("sessions/") || relative.hasPrefix("archived_sessions/") || relative == "sessions" || relative == "archived_sessions"
+        if relative.hasPrefix("state_") || relative.hasPrefix("thread_history_") {
+            // SQLite readers can touch the shared-memory WAL index during the refresh itself.
+            return !relative.hasSuffix(".sqlite-shm")
+        }
+        return relative.hasPrefix("sessions/") || relative.hasPrefix("archived_sessions/") || relative == "sessions" || relative == "archived_sessions"
     }
     private static func canonicalPath(_ path: String) -> String {
         var existing = URL(fileURLWithPath: path), suffix: [String] = []
