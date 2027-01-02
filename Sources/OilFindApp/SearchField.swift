@@ -3,6 +3,11 @@ import QuartzCore
 
 final class SearchEditor: NSTextView {
     var handleKey: ((NSEvent) -> Bool)?
+    var onMouseDown: (() -> Void)?
+    override func mouseDown(with event: NSEvent) {
+        onMouseDown?()
+        super.mouseDown(with: event)
+    }
     override func keyDown(with event: NSEvent) {
         if !hasMarkedText(), handleKey?(event) == true { return }
         super.keyDown(with: event)
@@ -48,7 +53,7 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
         input.lineBreakMode = .byClipping
         input.placeholderAttributedString = NSAttributedString(string: placeholder ?? L10n.text("placeholder"), attributes: [.font: input.font!, .foregroundColor: NSColor.placeholderTextColor])
         input.delegate = self
-        editor.isFieldEditor = true
+        editor.isFieldEditor = true; editor.allowsUndo = true
         selectionObserver = NotificationCenter.default.addObserver(forName: NSTextView.didChangeSelectionNotification, object: editor, queue: .main) { [weak self] _ in self?.onSelectionChange?() }
         editor.handleKey = { [weak self] event in self?.onKey?(event) ?? false }
         recent.isBordered = false; recent.image = Theme.symbol("clock", size: 15, weight: .regular)

@@ -41,6 +41,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     var recycleItems: ([URL], @escaping ([URL: URL], Error?) -> Void) -> Void = { urls, completion in
         NSWorkspace.shared.recycle(urls, completionHandler: completion)
     }
+    var presentTrashConfirmation: (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void = {
+        $0.beginSheetModal(for: $1, completionHandler: $2)
+    }
     private var additionalSearchFailed = false
     private var additionalPending = false
     private var pendingNewSearch: Bool?
@@ -149,6 +152,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         syntax.onExample = { [weak self] example in
             guard let self else { return }; self.setBrowsing(false); self.searchField.text = example; self.toggleSyntax(false); self.searchField.focus(); self.startSearch()
         }
+        searchField.editor.onMouseDown = { [weak self] in self?.setBrowsing(false) }
         searchField.onSelectionChange = { [weak self] in self?.refreshDiagnostics() }
         searchField.onChange = { [weak self] in self?.setBrowsing(false); self?.startSearch() }
         searchField.onClear = { [weak self] in self?.recordCurrentQuery() }
@@ -554,6 +558,27 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         if searchField.editor.hasMarkedText() { return false }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         // A nonactivating panel has no Edit menu to dispatch text shortcuts.
+        if key == "z", modifiers == .command || modifiers == [.command, .shift],
+           let editor = searchField.input.currentEditor() {
+            if shift { editor.undoManager?.redo() } else { editor.undoManager?.undo() }
+            return true
+        }
+        if event.keyCode == 51, modifiers == .command {
+            let editor = searchField.input.currentEditor()
+            if !browsingResults || (editor?.selectedRange.length ?? 0) > 0 {
+                setBrowsing(false)
+                if let editor = editor as? NSTextView {
+                    editor.breakUndoCoalescing()
+                    if editor.selectedRange().length > 0 { editor.deleteBackward(nil) }
+                    else { editor.deleteToBeginningOfLine(nil) }
+                    editor.breakUndoCoalescing()
+                }
+            } else if !syntaxVisible && !event.isARepeat {
+                trashSelected(fromShortcut: true)
+            }
+            return true
+        }
+        if event.keyCode == 123 || event.keyCode == 124 { setBrowsing(false) }
         if modifiers == .command, let editor = searchField.input.currentEditor() {
             switch key {
             case "a": editor.selectAll(nil); setBrowsing(false); return true
@@ -586,7 +611,6 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         case 36, 76: if command { revealSelected() } else { openSelected() }; return true
         case 48: filters.cycle(shift ? -1 : 1); return true
         case 53: if quickLook.isVisible { quickLook.close() } else { hidePanel?() }; return true
-        case 51 where command: trashSelected(); return true
         default: break
         }
         guard command else { return false }
@@ -684,8 +708,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         url.deletingLastPathComponent().resolvingSymlinksInPath()
             .appendingPathComponent(url.lastPathComponent).standardizedFileURL.path
     }
-    private func trashSelected() {
-        guard stateView == nil else { return }
+    private func trashSelected(fromShortcut: Bool = false) {
+        guard stateView == nil, let window = view.window, window.attachedSheet == nil else { return }
         let online = onlineSelectedItems()
         guard !online.isEmpty else { return }
         var targets: [(item: ResultItem, url: URL)] = []
@@ -695,6 +719,31 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             if trashing.insert(url).inserted { targets.append((item, url)) }
         }
         guard !targets.isEmpty else { NSSound.beep(); return }
+        if fromShortcut && !preferences.bool(forKey: "skipTrashShortcutConfirmation") {
+            let alert = NSAlert()
+            alert.messageText = targets.count == 1
+                ? L10n.text("trash.confirmSingle", targets[0].item.name)
+                : L10n.text("trash.confirmMany", Presentation.countText(targets.count))
+            alert.addButton(withTitle: L10n.text("action.cancel")).keyEquivalent = "\r"
+            alert.addButton(withTitle: L10n.text("ctx.trash")).hasDestructiveAction = true
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = L10n.text("trash.suppress")
+            presentTrashConfirmation(alert, window) { [weak self] response in
+                guard let self else { return }
+                guard response == .alertSecondButtonReturn else {
+                    for target in targets { self.trashing.remove(target.url) }
+                    return
+                }
+                if alert.suppressionButton?.state == .on {
+                    self.preferences.set(true, forKey: "skipTrashShortcutConfirmation")
+                }
+                self.recycle(targets)
+            }
+            return
+        }
+        recycle(targets)
+    }
+    private func recycle(_ targets: [(item: ResultItem, url: URL)]) {
         let urls = targets.map(\.url)
         recycleItems(urls) { [weak self] recycledURLs, error in
             let finish = { [weak self] in
@@ -848,7 +897,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     func menuWillOpen(_ menu: NSMenu) { menuTracking = true }
     func menuDidClose(_ menu: NSMenu) { menuTracking = false; hideIfInactive() }
     private func hideIfInactive() {
-        if view.window?.isKeyWindow == false && !quickLook.isVisible && !menuTracking && !dragging { hidePanel?() }
+        if view.window?.isKeyWindow == false && view.window?.attachedSheet == nil && !quickLook.isVisible && !menuTracking && !dragging { hidePanel?() }
     }
     func windowDidResignKey(_ notification: Notification) {
         // Quick Look visibility settles after the key-window transition.

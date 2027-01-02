@@ -66,7 +66,8 @@ You can paste paths straight from a terminal or editor: `file://` URLs, quoted o
 | <kbd>⌘</kbd><kbd>Return</kbd> | Show in Finder |
 | <kbd>Space</kbd> / <kbd>⌘</kbd><kbd>Y</kbd> | Quick Look (Space after selecting a result) |
 | <kbd>⌘</kbd><kbd>C</kbd> / <kbd>⌥</kbd><kbd>⌘</kbd><kbd>C</kbd> / <kbd>⇧</kbd><kbd>⌘</kbd><kbd>C</kbd> | Copy file, copy path, copy name |
-| <kbd>⌘</kbd><kbd>⌫</kbd> | Move to Trash |
+| <kbd>⌘</kbd><kbd>⌫</kbd> | Delete the selection or text back to the start of the line. While browsing results, move selected items to Trash (confirmation on by default) |
+| <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> | Undo / redo search text edits |
 | <kbd>Tab</kbd> / <kbd>⌘</kbd><kbd>1</kbd>…<kbd>9</kbd> | Switch kind |
 | <kbd>⌘</kbd><kbd>K</kbd> | Clear the search and keep typing |
 | <kbd>⌘</kbd><kbd>/</kbd> | Syntax reference |
