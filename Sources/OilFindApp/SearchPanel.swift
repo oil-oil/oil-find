@@ -78,8 +78,8 @@ final class SearchPanel: NSPanel {
     private var fade: WindowFade?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-    init(snapshot: Bool = false) {
-        searchController = SearchViewController(snapshot: snapshot)
+    init(snapshot: Bool = false, preferences: UserDefaults = .standard) {
+        searchController = SearchViewController(snapshot: snapshot, preferences: preferences)
         super.init(contentRect: NSRect(origin: .zero, size: Theme.panelSize), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .floating; collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         isMovable = false; hidesOnDeactivate = false; isOpaque = false; backgroundColor = .clear; hasShadow = true

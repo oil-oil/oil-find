@@ -17,8 +17,8 @@ final class MultiSelectionAndActionsTests: XCTestCase {
         return (root, store, config)
     }
 
-    private func makeController(store: IndexStore, query: String = "item") throws -> (SearchViewController, SearchPanel, NSTableView) {
-        let panel = SearchPanel(snapshot: true)
+    private func makeController(store: IndexStore, query: String = "item", preferences: UserDefaults = .standard) throws -> (SearchViewController, SearchPanel, NSTableView) {
+        let panel = SearchPanel(snapshot: true, preferences: preferences)
         let controller = panel.searchController
         try controller.prepareSnapshot(state: "results", query: query, options: .init(sort: .name, ascending: true), store: store, selection: 0)
         panel.makeKeyAndOrderFront(nil)
@@ -231,6 +231,79 @@ final class MultiSelectionAndActionsTests: XCTestCase {
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), "item")
     }
 
+    func testSearchCommandDeleteAndUndoNeverRecycleAutomaticSelection() throws {
+        let (root, store, _) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (controller, panel, _) = try makeController(store: store)
+        defer { panel.close() }
+        controller.presentTrashConfirmation = { _, _, _ in XCTFail("Unexpected trash prompt") }
+        controller.recycleItems = { _, _ in XCTFail("Unexpected recycle") }
+        controller.searchField.focus()
+        let editor = try XCTUnwrap(controller.searchField.input.currentEditor() as? NSTextView)
+        XCTAssertEqual(controller.results.selectedRow, 0)
+        let delete = key(51, flags: .command)
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        XCTAssertTrue(panel.performKeyEquivalent(with: delete))
+        XCTAssertEqual(editor.string, "em")
+        XCTAssertTrue(panel.performKeyEquivalent(with: key(6, characters: "z", flags: .command)))
+        XCTAssertEqual(editor.string, "item")
+        XCTAssertTrue(panel.performKeyEquivalent(with: key(6, characters: "z", flags: [.command, .shift])))
+        XCTAssertEqual(editor.string, "em")
+        editor.selectAll(nil)
+        XCTAssertTrue(controller.handleKey(delete))
+        XCTAssertEqual(editor.string, "")
+        XCTAssertTrue(controller.handleKey(delete))
+    }
+
+    func testUndoSearchTyping() throws {
+        let (root, store, _) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (controller, panel, _) = try makeController(store: store)
+        defer { panel.close() }
+        controller.searchField.focus(selectAll: true)
+        let editor = try XCTUnwrap(controller.searchField.input.currentEditor() as? NSTextView)
+        editor.insertText("query", replacementRange: editor.selectedRange())
+        XCTAssertEqual(editor.string, "query")
+        XCTAssertTrue(controller.handleKey(key(6, characters: "z", flags: .command)))
+        XCTAssertEqual(editor.string, "item")
+    }
+
+    func testTrashShortcutRequiresBrowsingAndOnlyRemembersConfirmedSuppression() throws {
+        let (root, store, _) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "TrashShortcut-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let (controller, panel, _) = try makeController(store: store, preferences: defaults)
+        defer { panel.close() }
+        let delete = key(51, flags: .command)
+        var prompts = 0, recycled: [URL] = []
+        controller.presentTrashConfirmation = { alert, _, respond in
+            prompts += 1
+            XCTAssertTrue(alert.showsSuppressionButton)
+            alert.suppressionButton?.state = .on
+            respond(prompts == 1 ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+        }
+        controller.recycleItems = { urls, finish in
+            recycled += urls
+            finish([:], nil)
+        }
+        XCTAssertTrue(controller.handleKey(key(125)))
+        XCTAssertTrue(controller.handleKey(delete))
+        XCTAssertEqual(prompts, 1)
+        XCTAssertTrue(recycled.isEmpty)
+        XCTAssertTrue(controller.handleKey(delete))
+        XCTAssertEqual(prompts, 2)
+        XCTAssertEqual(recycled.count, 1)
+        XCTAssertTrue(controller.handleKey(key(125)))
+        XCTAssertTrue(controller.handleKey(delete))
+        XCTAssertEqual(prompts, 2)
+        XCTAssertEqual(recycled.count, 2)
+        _ = controller.handleKey(key(123))
+        XCTAssertTrue(controller.handleKey(delete))
+        XCTAssertEqual(recycled.count, 2)
+    }
+
     func testBatchTrashRealRecycleAndPartialFailureHandling() throws {
         let (root, store, _) = try makeFixture(count: 6)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -240,6 +313,9 @@ final class MultiSelectionAndActionsTests: XCTestCase {
         L10n.snapshotChinese = true
         defer { L10n.snapshotChinese = oldLanguage }
 
+        // System recycling can temporarily take key status while the run loop is waiting.
+        controller.hidePanel = nil
+        controller.presentTrashConfirmation = { _, _, respond in respond(.alertSecondButtonReturn) }
         // Select rows 1..3 and trash them with real NSWorkspace.shared.recycle.
         controller.results.select(1)
         XCTAssertTrue(controller.handleKey(key(125, flags: .shift)))
@@ -274,7 +350,7 @@ final class MultiSelectionAndActionsTests: XCTestCase {
         XCTAssertTrue(controller.handleKey(key(125, flags: .shift)))
         XCTAssertTrue(controller.handleKey(key(125, flags: .shift)))
         let remaining = controller.results.selectedItems
-        XCTAssertEqual(remaining.count, 3)
+        guard remaining.count == 3 else { return XCTFail("Expected three selected files") }
 
         enum FakeError: Error { case denied }
         controller.recycleItems = { urls, completion in
